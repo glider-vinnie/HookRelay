@@ -4,7 +4,20 @@ HookRelay is a production-oriented, multi-tenant webhook delivery platform. The 
 
 ## Architecture
 
-PostgreSQL is HookRelay's persistent datastore and Redis is reserved for future background-job infrastructure. The application creates a PostgreSQL connection pool and a Redis client at startup, verifies both with a bounded ping, and closes both during shutdown. No schema, migrations, queues, workers, or delivery logic are included yet.
+PostgreSQL is HookRelay's persistent datastore and Redis is reserved for future background-job infrastructure. The application creates a PostgreSQL connection pool and a Redis client at startup, verifies both with a bounded ping, and closes both during shutdown. Database schema changes are managed manually with [Goose](https://github.com/pressly/goose) SQL migrations; the API never runs migrations automatically.
+
+## Database schema
+
+The initial schema is maintained in [`migrations/00001_initial_schema.sql`](migrations/00001_initial_schema.sql).
+
+- `tenants` represents an isolated HookRelay customer account.
+- `endpoints` contains webhook destinations owned by a tenant.
+- `events` records published tenant events and their JSON payloads.
+- `subscriptions` connects a tenant endpoint to an event type.
+- `deliveries` represents the planned delivery of one event to one endpoint.
+- `delivery_attempts` records individual attempts for a delivery.
+
+Foreign keys combine `tenant_id` with the referenced resource where a relationship could otherwise cross tenant boundaries. For example, a subscription can only reference an endpoint belonging to the same tenant, and deliveries and attempts have the same protection. The database also prevents duplicate subscriptions, deliveries, attempts, and non-null event idempotency keys for a tenant.
 
 ## Prerequisites
 
@@ -49,6 +62,23 @@ The `postgres_data` and `redis_data` named volumes persist across normal shutdow
 ```sh
 docker compose down -v
 ```
+
+## Database migrations
+
+Migrations use the existing `DATABASE_URL` configuration. Start PostgreSQL before running them:
+
+```sh
+make migrate-up
+make migrate-status
+```
+
+To reverse the most recently applied migration:
+
+```sh
+make migrate-down
+```
+
+`migrate-down` removes schema objects created by the latest migration, so use it only for local development or a deliberate rollback. To inspect the resulting schema locally, connect with `psql` and run `\dt`, `\d+ deliveries`, or `\d+ delivery_attempts`.
 
 ## Run locally
 
