@@ -1,11 +1,16 @@
 # HookRelay
 
-HookRelay is a production-oriented, multi-tenant webhook delivery platform. This initial milestone provides a small Go HTTP service foundation with configuration, health checks, structured logging, and graceful shutdown.
+HookRelay is a production-oriented, multi-tenant webhook delivery platform. The current foundation includes a Go HTTP service, PostgreSQL and Redis local infrastructure, health checks, structured logging, and graceful shutdown.
+
+## Architecture
+
+PostgreSQL is HookRelay's persistent datastore and Redis is reserved for future background-job infrastructure. The application creates a PostgreSQL connection pool and a Redis client at startup, verifies both with a bounded ping, and closes both during shutdown. No schema, migrations, queues, workers, or delivery logic are included yet.
 
 ## Prerequisites
 
 - Go 1.27 or later
 - GNU Make (or a compatible `make` command)
+- Docker Desktop or Docker Engine with Docker Compose v2
 
 ## Installation
 
@@ -15,7 +20,35 @@ cd hookrelay
 go mod download
 ```
 
-Copy `.env.example` to `.env` if you use an environment loader. The application itself reads environment variables from the process environment.
+Copy `.env.example` to `.env` for local Docker Compose configuration. The example contains development-only values; never commit a real `.env` file. Docker Compose reads `.env` automatically. The Go application reads values from its process environment and also has the documented local defaults.
+
+```sh
+cp .env.example .env
+```
+
+Keep `DATABASE_URL` synchronized with the `POSTGRES_*` settings when customizing local credentials or ports. Leave `REDIS_PASSWORD` empty when using the supplied Compose setup.
+
+## Local infrastructure
+
+Start PostgreSQL and Redis:
+
+```sh
+docker compose up -d
+# or: make infra-up
+```
+
+Check service health with `docker compose ps`; both services should report `healthy`. Stop the services without deleting data:
+
+```sh
+docker compose down
+# or: make infra-down
+```
+
+The `postgres_data` and `redis_data` named volumes persist across normal shutdowns. To intentionally delete all local development data, run:
+
+```sh
+docker compose down -v
+```
 
 ## Run locally
 
@@ -30,17 +63,30 @@ The server listens on `:8080` by default. Configuration can be changed with thes
 - `READ_TIMEOUT` (default: `5s`)
 - `WRITE_TIMEOUT` (default: `10s`)
 - `IDLE_TIMEOUT` (default: `60s`)
+- `DATABASE_URL` (default: local `hookrelay` PostgreSQL URL)
+- `REDIS_ADDR` (default: `localhost:6379`)
+- `REDIS_PASSWORD` (default: empty)
+- `REDIS_DB` (default: `0`)
 
 ## Available endpoints
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/health` | Reports that the application process is alive. |
-| `GET` | `/ready` | Reports that the application is ready to receive traffic. Dependency checks will be added later. |
+| `GET` | `/health` | Returns HTTP 200 when the application process is alive, independent of dependency state. |
+| `GET` | `/ready` | Returns HTTP 200 only when PostgreSQL and Redis are reachable; otherwise returns HTTP 503 with dependency statuses. |
 
 Example:
 
 ```sh
 curl http://localhost:8080/health
 # {"status":"ok"}
+
+curl http://localhost:8080/ready
+# {"status":"ready","dependencies":{"postgres":"ok","redis":"ok"}}
 ```
+
+## Troubleshooting
+
+- If startup reports that PostgreSQL is unavailable, run `docker compose ps`, then inspect `docker compose logs postgres`. Confirm that `DATABASE_URL` matches `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_PORT`.
+- If startup reports that Redis is unavailable, inspect `docker compose logs redis` and confirm that `REDIS_ADDR` matches `REDIS_PORT`. The supplied Redis container does not require a password.
+- If host ports are already occupied, change `POSTGRES_PORT` or `REDIS_PORT` in `.env`, update `DATABASE_URL` or `REDIS_ADDR` to match, and restart the infrastructure.

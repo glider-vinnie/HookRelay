@@ -10,6 +10,7 @@ import (
 
 	"hookrelay/internal/config"
 	"hookrelay/internal/handlers"
+	"hookrelay/internal/health"
 )
 
 const shutdownTimeout = 10 * time.Second
@@ -21,11 +22,11 @@ type Server struct {
 }
 
 // New constructs an HTTP server from the supplied configuration.
-func New(cfg config.Config, logger *slog.Logger) *Server {
+func New(cfg config.Config, logger *slog.Logger, checker health.ReadinessChecker) *Server {
 	return &Server{
 		httpServer: &http.Server{
 			Addr:         cfg.HTTPAddr,
-			Handler:      handlers.Router(),
+			Handler:      handlers.Router(checker),
 			ReadTimeout:  cfg.ReadTimeout,
 			WriteTimeout: cfg.WriteTimeout,
 			IdleTimeout:  cfg.IdleTimeout,

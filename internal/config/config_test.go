@@ -6,7 +6,17 @@ import (
 )
 
 func TestLoadUsesDefaults(t *testing.T) {
-	for _, key := range []string{"APP_ENV", "HTTP_ADDR", "READ_TIMEOUT", "WRITE_TIMEOUT", "IDLE_TIMEOUT"} {
+	for _, key := range []string{
+		"APP_ENV",
+		"HTTP_ADDR",
+		"READ_TIMEOUT",
+		"WRITE_TIMEOUT",
+		"IDLE_TIMEOUT",
+		"DATABASE_URL",
+		"REDIS_ADDR",
+		"REDIS_PASSWORD",
+		"REDIS_DB",
+	} {
 		t.Setenv(key, "")
 	}
 
@@ -30,6 +40,12 @@ func TestLoadUsesDefaults(t *testing.T) {
 	if cfg.IdleTimeout != defaultIdleTimeout {
 		t.Errorf("IdleTimeout = %s, want %s", cfg.IdleTimeout, defaultIdleTimeout)
 	}
+	if cfg.DatabaseURL != defaultDatabaseURL {
+		t.Errorf("DatabaseURL = %q, want development default", cfg.DatabaseURL)
+	}
+	if cfg.RedisAddr != defaultRedisAddr || cfg.RedisDB != defaultRedisDB {
+		t.Errorf("Redis configuration = %+v, want development defaults", cfg)
+	}
 }
 
 func TestLoadUsesEnvironment(t *testing.T) {
@@ -38,6 +54,10 @@ func TestLoadUsesEnvironment(t *testing.T) {
 	t.Setenv("READ_TIMEOUT", "3s")
 	t.Setenv("WRITE_TIMEOUT", "4s")
 	t.Setenv("IDLE_TIMEOUT", "5s")
+	t.Setenv("DATABASE_URL", "postgres://user:password@database.example:5432/hookrelay?sslmode=require")
+	t.Setenv("REDIS_ADDR", "redis.example:6380")
+	t.Setenv("REDIS_PASSWORD", "test-password")
+	t.Setenv("REDIS_DB", "2")
 
 	cfg, err := Load()
 	if err != nil {
@@ -49,6 +69,12 @@ func TestLoadUsesEnvironment(t *testing.T) {
 	}
 	if cfg.ReadTimeout != 3*time.Second || cfg.WriteTimeout != 4*time.Second || cfg.IdleTimeout != 5*time.Second {
 		t.Errorf("Load() timeouts = %+v", cfg)
+	}
+	if cfg.DatabaseURL != "postgres://user:password@database.example:5432/hookrelay?sslmode=require" {
+		t.Errorf("DatabaseURL = %q", cfg.DatabaseURL)
+	}
+	if cfg.RedisAddr != "redis.example:6380" || cfg.RedisPassword != "test-password" || cfg.RedisDB != 2 {
+		t.Errorf("Redis configuration = %+v", cfg)
 	}
 }
 
@@ -63,6 +89,28 @@ func TestLoadRejectsInvalidDuration(t *testing.T) {
 func TestLoadRejectsNonPositiveDuration(t *testing.T) {
 	t.Setenv("WRITE_TIMEOUT", "0s")
 
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() error = nil, want error")
+	}
+}
+
+func TestLoadRejectsInvalidDatabaseURL(t *testing.T) {
+	t.Setenv("DATABASE_URL", "mysql://localhost/hookrelay")
+
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() error = nil, want error")
+	}
+}
+
+func TestLoadRejectsInvalidRedisConfiguration(t *testing.T) {
+	t.Setenv("REDIS_ADDR", "redis.example")
+
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() error = nil, want error")
+	}
+
+	t.Setenv("REDIS_ADDR", "redis.example:6379")
+	t.Setenv("REDIS_DB", "-1")
 	if _, err := Load(); err == nil {
 		t.Fatal("Load() error = nil, want error")
 	}

@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"hookrelay/internal/config"
+	"hookrelay/internal/dependencies"
 	"hookrelay/internal/server"
 )
 
@@ -24,9 +25,23 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	srv := server.New(cfg, logger)
-	if err := srv.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		logger.Error("run server", "error", err)
+	clients, err := dependencies.New(ctx, cfg)
+	if err != nil {
+		logger.Error("initialize dependencies", "error", err)
+		os.Exit(1)
+	}
+
+	srv := server.New(cfg, logger, clients)
+	runErr := srv.Run(ctx)
+	closeErr := clients.Close()
+	if closeErr != nil {
+		logger.Error("close dependencies", "error", closeErr)
+	}
+	if runErr != nil && !errors.Is(runErr, context.Canceled) {
+		logger.Error("run server", "error", runErr)
+		os.Exit(1)
+	}
+	if closeErr != nil {
 		os.Exit(1)
 	}
 }

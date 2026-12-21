@@ -8,10 +8,11 @@ import (
 )
 
 // Router builds the application's HTTP routes.
-func Router() http.Handler {
+func Router(checker health.ReadinessChecker) http.Handler {
 	router := chi.NewRouter()
-	router.Get("/health", health.Live)
-	router.Get("/ready", health.Ready)
+	healthHandler := health.New(checker)
+	router.Get("/health", healthHandler.Live)
+	router.Get("/ready", healthHandler.Ready)
 
 	return router
 }
