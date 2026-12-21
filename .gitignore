@@ -1,0 +1,8 @@
+# Local configuration
+.env
+
+# Build outputs
+bin/
+
+# Test output
+coverage.out
