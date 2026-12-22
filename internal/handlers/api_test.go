@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"hookrelay/internal/apikey"
+	"hookrelay/internal/endpoint"
 	"hookrelay/internal/tenant"
 )
 
@@ -38,7 +39,7 @@ func (f *fakeTenantService) RevokeKey(_ context.Context, tenantID, keyID uuid.UU
 func TestProtectedRoutesUseVerifiedTenant(t *testing.T) {
 	tenantA := tenant.Tenant{ID: uuid.New(), Name: "A"}
 	service := &fakeTenantService{authenticated: tenantA}
-	router := Router(nil, NewAPI(service))
+	router := Router(nil, NewAPI(service, &fakeEndpointService{}))
 	key, _ := apikey.Generate()
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/api-keys", nil)
 	request.Header.Set("Authorization", "Bearer "+key)
@@ -55,4 +56,22 @@ func TestProtectedRoutesUseVerifiedTenant(t *testing.T) {
 	if response.Code != http.StatusNotFound || service.revokeTenant != tenantA.ID || service.revokeKey != otherKey {
 		t.Fatal("revoke was not scoped to verified tenant")
 	}
+}
+
+type fakeEndpointService struct{}
+
+func (*fakeEndpointService) Create(context.Context, uuid.UUID, string, *string) (endpoint.Endpoint, error) {
+	return endpoint.Endpoint{}, nil
+}
+func (*fakeEndpointService) List(context.Context, uuid.UUID) ([]endpoint.Endpoint, error) {
+	return nil, nil
+}
+func (*fakeEndpointService) Get(context.Context, uuid.UUID, uuid.UUID) (endpoint.Endpoint, error) {
+	return endpoint.Endpoint{}, endpoint.ErrNotFound
+}
+func (*fakeEndpointService) Update(context.Context, uuid.UUID, uuid.UUID, endpoint.UpdateInput) (endpoint.Endpoint, error) {
+	return endpoint.Endpoint{}, endpoint.ErrNotFound
+}
+func (*fakeEndpointService) Disable(context.Context, uuid.UUID, uuid.UUID) error {
+	return endpoint.ErrNotFound
 }

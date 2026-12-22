@@ -108,6 +108,8 @@ The server listens on `:8080` by default. Configuration can be changed with thes
 | `GET` | `/api/v1/me` | Returns the authenticated tenant. |
 | `POST` / `GET` | `/api/v1/api-keys` | Creates or lists the authenticated tenant's API keys. |
 | `DELETE` | `/api/v1/api-keys/{id}` | Revokes one of the authenticated tenant's API keys. |
+| `POST` / `GET` | `/api/v1/endpoints` | Creates or lists the authenticated tenant's webhook endpoints. |
+| `GET` / `PATCH` / `DELETE` | `/api/v1/endpoints/{id}` | Reads, updates, or disables an authenticated tenant's endpoint. |
 
 Example:
 
@@ -130,6 +132,19 @@ curl -X POST http://localhost:8080/api/v1/tenants \
 ```
 
 Protected endpoints require `Authorization: Bearer hr_live_…`. Keys use 32 bytes of `crypto/rand` entropy and are SHA-256 hashed before storage. The raw key is shown only in its creation response; list responses contain only safe metadata. All key list and revoke operations are scoped to the verified tenant, and revoked keys stop authenticating immediately.
+
+## Webhook endpoints
+
+Endpoint routes require the same Bearer authentication and are always scoped to the authenticated tenant. Create an endpoint with:
+
+```sh
+curl -X POST http://localhost:8080/api/v1/endpoints \
+  -H 'Authorization: Bearer hr_live_…' \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.com/webhooks","description":"Production webhook"}'
+```
+
+Endpoints accept absolute `http` or `https` URLs only. URLs with credentials, fragments, unsupported schemes, malformed hosts, or excessive lengths are rejected. This validation does not perform DNS resolution or provide complete SSRF protection; private-network and redirect defenses are intentionally deferred to a later security milestone. Deleting an endpoint soft-disables it and returns 404 when it is already disabled or belongs to another tenant.
 
 ## Troubleshooting
 

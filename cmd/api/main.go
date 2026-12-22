@@ -10,6 +10,7 @@ import (
 
 	"hookrelay/internal/config"
 	"hookrelay/internal/dependencies"
+	"hookrelay/internal/endpoint"
 	"hookrelay/internal/handlers"
 	"hookrelay/internal/server"
 	"hookrelay/internal/tenant"
@@ -34,7 +35,8 @@ func main() {
 	}
 
 	tenantService := tenant.NewService(tenant.NewPostgresRepository(clients.Postgres()))
-	srv := server.New(cfg, logger, clients, handlers.NewAPI(tenantService))
+	endpointService := endpoint.NewService(endpoint.NewPostgresRepository(clients.Postgres()))
+	srv := server.New(cfg, logger, clients, handlers.NewAPI(tenantService, endpointService))
 	runErr := srv.Run(ctx)
 	closeErr := clients.Close()
 	if closeErr != nil {

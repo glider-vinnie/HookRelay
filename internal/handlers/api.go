@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"hookrelay/internal/auth"
+	"hookrelay/internal/endpoint"
 	"hookrelay/internal/tenant"
 )
 
@@ -21,15 +22,25 @@ type TenantService interface {
 	ListKeys(context.Context, uuid.UUID) ([]tenant.APIKey, error)
 	RevokeKey(context.Context, uuid.UUID, uuid.UUID) error
 }
+type EndpointService interface {
+	Create(context.Context, uuid.UUID, string, *string) (endpoint.Endpoint, error)
+	List(context.Context, uuid.UUID) ([]endpoint.Endpoint, error)
+	Get(context.Context, uuid.UUID, uuid.UUID) (endpoint.Endpoint, error)
+	Update(context.Context, uuid.UUID, uuid.UUID, endpoint.UpdateInput) (endpoint.Endpoint, error)
+	Disable(context.Context, uuid.UUID, uuid.UUID) error
+}
 
 // API serves tenant and API-key endpoints.
 type API struct {
-	service TenantService
-	auth    auth.Middleware
+	service   TenantService
+	endpoints EndpointService
+	auth      auth.Middleware
 }
 
 // NewAPI constructs the tenant API handlers.
-func NewAPI(service TenantService) *API { return &API{service: service, auth: auth.New(service)} }
+func NewAPI(service TenantService, endpoints EndpointService) *API {
+	return &API{service: service, endpoints: endpoints, auth: auth.New(service)}
+}
 
 func (a *API) routes(router chi.Router) {
 	router.Post("/api/v1/tenants", a.registerTenant)
@@ -39,7 +50,133 @@ func (a *API) routes(router chi.Router) {
 		protected.Post("/api/v1/api-keys", a.createKey)
 		protected.Get("/api/v1/api-keys", a.listKeys)
 		protected.Delete("/api/v1/api-keys/{id}", a.revokeKey)
+		protected.Post("/api/v1/endpoints", a.createEndpoint)
+		protected.Get("/api/v1/endpoints", a.listEndpoints)
+		protected.Get("/api/v1/endpoints/{id}", a.getEndpoint)
+		protected.Patch("/api/v1/endpoints/{id}", a.updateEndpoint)
+		protected.Delete("/api/v1/endpoints/{id}", a.disableEndpoint)
 	})
+}
+
+func (a *API) createEndpoint(w http.ResponseWriter, r *http.Request) {
+	verified, ok := auth.TenantFromContext(r.Context())
+	if !ok {
+		internalError(w)
+		return
+	}
+	var request struct {
+		URL         string  `json:"url"`
+		Description *string `json:"description"`
+	}
+	if !decodeJSON(w, r, &request) {
+		return
+	}
+	value, err := a.endpoints.Create(r.Context(), verified.ID, request.URL, request.Description)
+	if errors.Is(err, endpoint.ErrInvalidInput) {
+		badRequest(w)
+		return
+	}
+	if err != nil {
+		internalError(w)
+		return
+	}
+	writeJSON(w, http.StatusCreated, value)
+}
+func (a *API) listEndpoints(w http.ResponseWriter, r *http.Request) {
+	verified, ok := auth.TenantFromContext(r.Context())
+	if !ok {
+		internalError(w)
+		return
+	}
+	values, err := a.endpoints.List(r.Context(), verified.ID)
+	if err != nil {
+		internalError(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Endpoints []endpoint.Endpoint `json:"endpoints"`
+	}{values})
+}
+func (a *API) getEndpoint(w http.ResponseWriter, r *http.Request) {
+	verified, ok := auth.TenantFromContext(r.Context())
+	if !ok {
+		internalError(w)
+		return
+	}
+	id, ok := endpointID(w, r)
+	if !ok {
+		return
+	}
+	value, err := a.endpoints.Get(r.Context(), verified.ID, id)
+	if errors.Is(err, endpoint.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		internalError(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, value)
+}
+func (a *API) updateEndpoint(w http.ResponseWriter, r *http.Request) {
+	verified, ok := auth.TenantFromContext(r.Context())
+	if !ok {
+		internalError(w)
+		return
+	}
+	id, ok := endpointID(w, r)
+	if !ok {
+		return
+	}
+	var request struct {
+		URL         *string `json:"url"`
+		Description *string `json:"description"`
+	}
+	if !decodeJSON(w, r, &request) {
+		return
+	}
+	input := endpoint.UpdateInput{URL: request.URL, Description: request.Description, DescriptionSet: request.Description != nil}
+	value, err := a.endpoints.Update(r.Context(), verified.ID, id, input)
+	if errors.Is(err, endpoint.ErrInvalidInput) {
+		badRequest(w)
+		return
+	}
+	if errors.Is(err, endpoint.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		internalError(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, value)
+}
+func (a *API) disableEndpoint(w http.ResponseWriter, r *http.Request) {
+	verified, ok := auth.TenantFromContext(r.Context())
+	if !ok {
+		internalError(w)
+		return
+	}
+	id, ok := endpointID(w, r)
+	if !ok {
+		return
+	}
+	if err := a.endpoints.Disable(r.Context(), verified.ID, id); errors.Is(err, endpoint.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	} else if err != nil {
+		internalError(w)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+func endpointID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		badRequest(w)
+		return uuid.Nil, false
+	}
+	return id, true
 }
 
 func (a *API) registerTenant(w http.ResponseWriter, r *http.Request) {
