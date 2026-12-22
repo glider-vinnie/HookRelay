@@ -104,6 +104,10 @@ The server listens on `:8080` by default. Configuration can be changed with thes
 | --- | --- | --- |
 | `GET` | `/health` | Returns HTTP 200 when the application process is alive, independent of dependency state. |
 | `GET` | `/ready` | Returns HTTP 200 only when PostgreSQL and Redis are reachable; otherwise returns HTTP 503 with dependency statuses. |
+| `POST` | `/api/v1/tenants` | Registers a tenant and returns its initial API key once. |
+| `GET` | `/api/v1/me` | Returns the authenticated tenant. |
+| `POST` / `GET` | `/api/v1/api-keys` | Creates or lists the authenticated tenant's API keys. |
+| `DELETE` | `/api/v1/api-keys/{id}` | Revokes one of the authenticated tenant's API keys. |
 
 Example:
 
@@ -114,6 +118,18 @@ curl http://localhost:8080/health
 curl http://localhost:8080/ready
 # {"status":"ready","dependencies":{"postgres":"ok","redis":"ok"}}
 ```
+
+## Tenant authentication
+
+Register a tenant to receive an initial API key:
+
+```sh
+curl -X POST http://localhost:8080/api/v1/tenants \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Example Company"}'
+```
+
+Protected endpoints require `Authorization: Bearer hr_live_…`. Keys use 32 bytes of `crypto/rand` entropy and are SHA-256 hashed before storage. The raw key is shown only in its creation response; list responses contain only safe metadata. All key list and revoke operations are scoped to the verified tenant, and revoked keys stop authenticating immediately.
 
 ## Troubleshooting
 

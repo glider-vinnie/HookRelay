@@ -22,6 +22,9 @@ type Clients struct {
 	redis    *redis.Client
 }
 
+// Postgres returns the initialized PostgreSQL connection pool.
+func (c *Clients) Postgres() *pgxpool.Pool { return c.postgres }
+
 // New initializes and verifies connections to PostgreSQL and Redis.
 func New(ctx context.Context, cfg config.Config) (*Clients, error) {
 	connectCtx, cancel := context.WithTimeout(ctx, connectionTimeout)

@@ -22,11 +22,11 @@ type Server struct {
 }
 
 // New constructs an HTTP server from the supplied configuration.
-func New(cfg config.Config, logger *slog.Logger, checker health.ReadinessChecker) *Server {
+func New(cfg config.Config, logger *slog.Logger, checker health.ReadinessChecker, api *handlers.API) *Server {
 	return &Server{
 		httpServer: &http.Server{
 			Addr:         cfg.HTTPAddr,
-			Handler:      handlers.Router(checker),
+			Handler:      handlers.Router(checker, api),
 			ReadTimeout:  cfg.ReadTimeout,
 			WriteTimeout: cfg.WriteTimeout,
 			IdleTimeout:  cfg.IdleTimeout,

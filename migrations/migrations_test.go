@@ -73,3 +73,16 @@ func TestInitialSchemaMigrationHasGooseSectionsAndCoreConstraints(t *testing.T) 
 		}
 	}
 }
+
+func TestAPIKeyMigrationHasGooseSections(t *testing.T) {
+	contents, err := os.ReadFile("00002_api_keys.sql")
+	if err != nil {
+		t.Fatalf("read API key migration: %v", err)
+	}
+	sql := string(contents)
+	for _, expected := range []string{"-- +goose Up", "-- +goose Down", "CREATE TABLE api_keys", "key_hash TEXT NOT NULL UNIQUE", "api_keys_tenant_id_idx", "REFERENCES tenants(id)"} {
+		if !strings.Contains(sql, expected) {
+			t.Errorf("migration is missing %q", expected)
+		}
+	}
+}
