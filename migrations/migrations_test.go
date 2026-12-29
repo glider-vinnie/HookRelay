@@ -86,3 +86,15 @@ func TestAPIKeyMigrationHasGooseSections(t *testing.T) {
 		}
 	}
 }
+
+func TestEndpointSecretMigrationHasGooseSections(t *testing.T) {
+	contents, err := os.ReadFile("00003_endpoint_signing_secrets.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql := string(contents)
+	up, down := strings.Index(sql, "-- +goose Up"), strings.Index(sql, "-- +goose Down")
+	if up < 0 || down <= up || !strings.Contains(sql, "ADD COLUMN signing_secret_encrypted BYTEA") || !strings.Contains(sql, "DROP COLUMN signing_secret_encrypted") {
+		t.Fatal("invalid endpoint secret migration")
+	}
+}

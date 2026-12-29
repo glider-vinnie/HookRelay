@@ -23,7 +23,8 @@ type TenantService interface {
 	RevokeKey(context.Context, uuid.UUID, uuid.UUID) error
 }
 type EndpointService interface {
-	Create(context.Context, uuid.UUID, string, *string) (endpoint.Endpoint, error)
+	Create(context.Context, uuid.UUID, string, *string) (endpoint.CreatedEndpoint, error)
+	RotateSecret(context.Context, uuid.UUID, uuid.UUID) (string, error)
 	List(context.Context, uuid.UUID) ([]endpoint.Endpoint, error)
 	Get(context.Context, uuid.UUID, uuid.UUID) (endpoint.Endpoint, error)
 	Update(context.Context, uuid.UUID, uuid.UUID, endpoint.UpdateInput) (endpoint.Endpoint, error)
@@ -56,6 +57,7 @@ func (a *API) routes(router chi.Router) {
 		protected.Get("/api/v1/endpoints/{id}", a.getEndpoint)
 		protected.Patch("/api/v1/endpoints/{id}", a.updateEndpoint)
 		protected.Delete("/api/v1/endpoints/{id}", a.disableEndpoint)
+		protected.Post("/api/v1/endpoints/{id}/rotate-secret", a.rotateEndpointSecret)
 		protected.Post("/api/v1/events", a.createEvent)
 		protected.Get("/api/v1/events", a.listEvents)
 		protected.Get("/api/v1/events/{id}", a.getEvent)
@@ -85,7 +87,33 @@ func (a *API) createEndpoint(w http.ResponseWriter, r *http.Request) {
 		internalError(w)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, value)
+}
+
+func (a *API) rotateEndpointSecret(w http.ResponseWriter, r *http.Request) {
+	verified, ok := auth.TenantFromContext(r.Context())
+	if !ok {
+		internalError(w)
+		return
+	}
+	id, ok := endpointID(w, r)
+	if !ok {
+		return
+	}
+	secret, err := a.endpoints.RotateSecret(r.Context(), verified.ID, id)
+	if errors.Is(err, endpoint.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		return
+	}
+	if err != nil {
+		internalError(w)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, struct {
+		SigningSecret string `json:"signing_secret"`
+	}{secret})
 }
 func (a *API) listEndpoints(w http.ResponseWriter, r *http.Request) {
 	verified, ok := auth.TenantFromContext(r.Context())

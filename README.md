@@ -41,6 +41,8 @@ cp .env.example .env
 
 Keep `DATABASE_URL` synchronized with the `POSTGRES_*` settings when customizing local credentials or ports. Leave `REDIS_PASSWORD` empty when using the supplied Compose setup.
 
+The API also requires `HOOKRELAY_ENCRYPTION_KEY`, a standard base64 encoding of exactly 32 random bytes. Generate a local development value with `openssl rand -base64 32` and set it in the API process environment (the Go application does not automatically load `.env`). Do not commit the generated key. Keep the same key across restarts; losing or changing it makes previously stored endpoint secrets unreadable. The migration command does not require it.
+
 ## Local infrastructure
 
 Start PostgreSQL and Redis:
@@ -110,6 +112,7 @@ The server listens on `:8080` by default. Configuration can be changed with thes
 | `DELETE` | `/api/v1/api-keys/{id}` | Revokes one of the authenticated tenant's API keys. |
 | `POST` / `GET` | `/api/v1/endpoints` | Creates or lists the authenticated tenant's webhook endpoints. |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/endpoints/{id}` | Reads, updates, or disables an authenticated tenant's endpoint. |
+| `POST` | `/api/v1/endpoints/{id}/rotate-secret` | Replaces the tenant's endpoint signing secret. |
 
 Example:
 
@@ -145,6 +148,36 @@ curl -X POST http://localhost:8080/api/v1/endpoints \
 ```
 
 Endpoints accept absolute `http` or `https` URLs only. URLs with credentials, fragments, unsupported schemes, malformed hosts, or excessive lengths are rejected. This validation does not perform DNS resolution or provide complete SSRF protection; private-network and redirect defenses are intentionally deferred to a later security milestone. Deleting an endpoint soft-disables it and returns 404 when it is already disabled or belongs to another tenant.
+
+## Webhook signatures
+
+New endpoints receive a unique signing secret generated from 32 bytes of `crypto/rand`, encoded as unpadded base64url. The endpoint creation response includes `signing_secret` once; ordinary endpoint reads never include it. Secrets are stored as AES-256-GCM ciphertext with a fresh nonce, authenticated against the tenant and endpoint IDs. The key-encryption key comes from `HOOKRELAY_ENCRYPTION_KEY`; it must be protected and backed up separately from the database.
+
+To rotate a secret, call `POST /api/v1/endpoints/{id}/rotate-secret` with the tenant's Bearer API key. The response contains the new `signing_secret` once. Rotation takes effect immediately: there is no old-secret grace period. Endpoints created before this migration have no signing secret until their owner calls this route. Configure consumers with the new secret before relying on signed deliveries.
+
+For a future webhook request, `X-HookRelay-Timestamp` is the decimal Unix timestamp in seconds. `X-HookRelay-Signature` is `sha256=` followed by the lowercase hexadecimal HMAC-SHA256 digest. The HMAC key is the **UTF-8 bytes of the displayed base64url secret**, and the signed message is the exact timestamp header bytes, a period (`.`), and the exact raw request body bytes. Do not parse and re-serialize the body before verifying.
+
+A consumer can independently verify the signature after reading the raw body:
+
+```go
+func verify(secret string, body []byte, timestamp, signature string, now time.Time) bool {
+    seconds, err := strconv.ParseInt(timestamp, 10, 64)
+    if err != nil || strconv.FormatInt(seconds, 10) != timestamp { return false }
+    sent := time.Unix(seconds, 0)
+    if sent.Before(now.Add(-5*time.Minute)) || sent.After(now.Add(5*time.Minute)) { return false }
+    if !strings.HasPrefix(signature, "sha256=") { return false }
+    encoded := strings.TrimPrefix(signature, "sha256=")
+    if len(encoded) != 64 || encoded != strings.ToLower(encoded) { return false }
+    provided, err := hex.DecodeString(encoded)
+    if err != nil { return false }
+    mac := hmac.New(sha256.New, []byte(secret))
+    mac.Write([]byte(timestamp + "."))
+    mac.Write(body)
+    return hmac.Equal(mac.Sum(nil), provided)
+}
+```
+
+The example uses `crypto/hmac`, `crypto/sha256`, `encoding/hex`, `strconv`, `strings`, and `time`. A timestamp tolerance reduces exposure to old requests but does not by itself prevent replays; consumers must enforce replay protection where required. HookRelay does not send webhook requests in this milestone.
 
 ## Events and delivery records
 

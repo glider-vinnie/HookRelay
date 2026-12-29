@@ -13,6 +13,7 @@ import (
 	"hookrelay/internal/endpoint"
 	"hookrelay/internal/event"
 	"hookrelay/internal/handlers"
+	"hookrelay/internal/secretbox"
 	"hookrelay/internal/server"
 	"hookrelay/internal/tenant"
 )
@@ -23,6 +24,11 @@ func main() {
 	cfg, err := config.Load()
 	if err != nil {
 		logger.Error("load configuration", "error", err)
+		os.Exit(1)
+	}
+	box, err := secretbox.New(os.Getenv("HOOKRELAY_ENCRYPTION_KEY"))
+	if err != nil {
+		logger.Error("load encryption configuration", "error", err)
 		os.Exit(1)
 	}
 
@@ -36,7 +42,7 @@ func main() {
 	}
 
 	tenantService := tenant.NewService(tenant.NewPostgresRepository(clients.Postgres()))
-	endpointService := endpoint.NewService(endpoint.NewPostgresRepository(clients.Postgres()))
+	endpointService := endpoint.NewService(endpoint.NewPostgresRepository(clients.Postgres()), box)
 	eventService := event.NewService(event.NewPostgresRepository(clients.Postgres()))
 	srv := server.New(cfg, logger, clients, handlers.NewAPI(tenantService, endpointService, eventService))
 	runErr := srv.Run(ctx)

@@ -60,8 +60,11 @@ func TestProtectedRoutesUseVerifiedTenant(t *testing.T) {
 
 type fakeEndpointService struct{}
 
-func (*fakeEndpointService) Create(context.Context, uuid.UUID, string, *string) (endpoint.Endpoint, error) {
-	return endpoint.Endpoint{}, nil
+func (*fakeEndpointService) Create(context.Context, uuid.UUID, string, *string) (endpoint.CreatedEndpoint, error) {
+	return endpoint.CreatedEndpoint{}, nil
+}
+func (*fakeEndpointService) RotateSecret(context.Context, uuid.UUID, uuid.UUID) (string, error) {
+	return "", endpoint.ErrNotFound
 }
 func (*fakeEndpointService) List(context.Context, uuid.UUID) ([]endpoint.Endpoint, error) {
 	return nil, nil
