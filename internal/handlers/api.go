@@ -34,12 +34,13 @@ type EndpointService interface {
 type API struct {
 	service   TenantService
 	endpoints EndpointService
+	events    EventService
 	auth      auth.Middleware
 }
 
 // NewAPI constructs the tenant API handlers.
-func NewAPI(service TenantService, endpoints EndpointService) *API {
-	return &API{service: service, endpoints: endpoints, auth: auth.New(service)}
+func NewAPI(service TenantService, endpoints EndpointService, events EventService) *API {
+	return &API{service: service, endpoints: endpoints, events: events, auth: auth.New(service)}
 }
 
 func (a *API) routes(router chi.Router) {
@@ -55,6 +56,10 @@ func (a *API) routes(router chi.Router) {
 		protected.Get("/api/v1/endpoints/{id}", a.getEndpoint)
 		protected.Patch("/api/v1/endpoints/{id}", a.updateEndpoint)
 		protected.Delete("/api/v1/endpoints/{id}", a.disableEndpoint)
+		protected.Post("/api/v1/events", a.createEvent)
+		protected.Get("/api/v1/events", a.listEvents)
+		protected.Get("/api/v1/events/{id}", a.getEvent)
+		protected.Get("/api/v1/events/{id}/deliveries", a.listEventDeliveries)
 	})
 }
 

@@ -146,6 +146,31 @@ curl -X POST http://localhost:8080/api/v1/endpoints \
 
 Endpoints accept absolute `http` or `https` URLs only. URLs with credentials, fragments, unsupported schemes, malformed hosts, or excessive lengths are rejected. This validation does not perform DNS resolution or provide complete SSRF protection; private-network and redirect defenses are intentionally deferred to a later security milestone. Deleting an endpoint soft-disables it and returns 404 when it is already disabled or belongs to another tenant.
 
+## Events and delivery records
+
+The event routes require a tenant API key. Ingest an event with:
+
+```sh
+curl -X POST http://localhost:8080/api/v1/events \
+  -H 'Authorization: Bearer <API_KEY>' \
+  -H 'Content-Type: application/json' \
+  -d '{"event_type":"user.created","payload":{"user_id":"usr_123"},"idempotency_key":"request-unique-123"}'
+```
+
+A new event returns 201, for example:
+
+```json
+{"id":"fbe06528-4eb5-4dfa-9a70-8ae2bb47c135","event_type":"user.created","payload":{"user_id":"usr_123"},"created_at":"2026-12-29T12:00:00Z","deliveries_created":2}
+```
+
+Repeating the same tenant, idempotency key, event type, and JSONB-equivalent payload returns the existing event with 200 and its delivery count. Reusing the key with a different type or payload returns 409. Other tenants can use the same key independently; omitting it creates a new event each time.
+
+An event and its pending deliveries are created in one database transaction. Deliveries are created for subscriptions of the same tenant whose event type matches and whose endpoint is active. This milestone creates records only: it does not send HTTP requests. There is currently no subscription management API.
+
+Use `GET /api/v1/events?limit=50&offset=0` to list events, `GET /api/v1/events/{id}` for one event, and `GET /api/v1/events/{id}/deliveries` for its deliveries. Lists are tenant-scoped; the default limit is 50, the maximum is 100, and the maximum offset is 1,000,000. Event requests are limited to 1 MiB; event types and idempotency keys are limited to 255 bytes.
+
+To run the opt-in PostgreSQL integration test, set `HOOKRELAY_TEST_DATABASE_URL` to a dedicated test database whose user can create and drop schemas, then run `go test -tags=integration ./internal/event`. The test creates and removes a uniquely named schema.
+
 ## Troubleshooting
 
 - If startup reports that PostgreSQL is unavailable, run `docker compose ps`, then inspect `docker compose logs postgres`. Confirm that `DATABASE_URL` matches `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_PORT`.
